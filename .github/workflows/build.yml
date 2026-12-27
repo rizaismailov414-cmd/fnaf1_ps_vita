@@ -37,8 +37,6 @@ jobs:
           unzip -o assets.zip -d .
           rm -f assets.zip
 
-      # Download the official prebuilt PS3DEV toolchain release.
-      # The release asset is selected by its Linux/Ubuntu archive name.
       - name: Install PS3DEV / PSL1GHT
         shell: bash
         run: |
