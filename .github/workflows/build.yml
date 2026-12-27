@@ -29,10 +29,29 @@ jobs:
         env:
           GDRIVE_URL: ${{ secrets.GDRIVE_ASSETS_URL }}
         run: |
-          apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 pipx unzip
-          pipx run gdown "$(python3 -c "import os, re; u=os.environ.get('GDRIVE_URL',''); m=re.search(r'(?:/d/|id=)([a-zA-Z0-9_-]+)', u); print(m.group(1) if m else u.strip())")" -O assets.zip
-          unzip -o assets.zip -d .
-          rm -f assets.zip
+          apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil pipx unzip
+          pipx run gdown "$(python3 -c "import os, re; u=os.environ.get('GDRIVE_URL',''); m=re.search(r'(?:/d/|id=)([a-zA-Z0-9_-]+)', u); print(m.group(1) if m else u.strip())")" -O downloaded_file
+          
+          # Проверяем, скачался ли APK напрямую или ZIP-архив
+          if head -c 4 downloaded_file | grep -q $'PK\x03\x04'; then
+            # Если внутри есть AndroidManifest.xml — это сам APK, иначе распаковываем как ZIP
+            if unzip -l downloaded_file | grep -q "AndroidManifest.xml"; then
+              mv downloaded_file fnaf.apk
+            else
+              unzip -o downloaded_file -d .
+              rm -f downloaded_file
+            fi
+          fi
+
+          # Если есть APK (скачанный напрямую или извлеченный из ZIP), запускаем prepare_assets.py
+          APK_FILE=$(find . -maxdepth 2 -name "*.apk" | head -n 1)
+          if [ -n "$APK_FILE" ]; then
+            echo "Found APK: $APK_FILE, running prepare_assets.py..."
+            python3 prepare_assets.py "$APK_FILE"
+          fi
+
+          echo "=== Файлы в корне проекта после подготовки ==="
+          ls -la
 
       - name: Build PKG
         run: |
