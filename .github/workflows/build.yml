@@ -31,9 +31,12 @@ jobs:
           sudo apt-get clean
 
       - name: Download assets from Google Drive
+        env:
+          GDRIVE_URL: ${{ secrets.GDRIVE_ASSETS_URL }}
         run: |
-          pip install --break-system-packages gdown
-          gdown --fuzzy "${{ secrets.GDRIVE_ASSETS_URL }}" -O assets.zip
+          pip install --break-system-packages -U gdown
+          FILE_ID=$(python3 -c "import os, re; u=os.environ.get('GDRIVE_URL',''); m=re.search(r'(?:/d/|id=)([a-zA-Z0-9_-]+)', u); print(m.group(1) if m else u.strip())")
+          gdown --id "$FILE_ID" -O assets.zip
           unzip -o assets.zip -d .
           rm -f assets.zip
 
