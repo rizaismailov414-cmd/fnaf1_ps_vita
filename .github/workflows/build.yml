@@ -25,24 +25,34 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download APK and generate assets
+      - name: Download APK, fonts and generate assets
         env:
           GDRIVE_URL: ${{ secrets.GDRIVE_ASSETS_URL }}
         run: |
-          apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil ffmpeg fonts-noto-cjk fonts-noto-core pipx unzip
+          apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil ffmpeg fonts-noto-core curl ca-certificates pipx unzip
 
-          # Копируем системные шрифты Noto Sans в папку fonts/ проекта
           mkdir -p fonts
-          find /usr/share/fonts -type f \( -name "NotoSans*" \) -exec cp -f {} fonts/ \;
+          find /usr/share/fonts -type f -name "NotoSans*.ttf" -exec cp -f {} fonts/ \;
 
-          # Скачиваем APK и запускаем prepare_assets.py
+          BASE_URL="https://githubusercontent.com"
+          for lang_file in \
+            "Japanese/NotoSansCJKjp-Regular.otf" \
+            "Japanese/NotoSansCJKjp-Bold.otf" \
+            "Korean/NotoSansCJKkr-Regular.otf" \
+            "Korean/NotoSansCJKkr-Bold.otf" \
+            "SimplifiedChinese/NotoSansCJKsc-Regular.otf" \
+            "SimplifiedChinese/NotoSansCJKsc-Bold.otf" \
+            "TraditionalChinese/NotoSansCJKtc-Regular.otf" \
+            "TraditionalChinese/NotoSansCJKtc-Bold.otf"; do
+            curl -fsSL "$BASE_URL/$lang_file" -o "fonts/$(basename "$lang_file")"
+          done
+
           mkdir -p gdrive_tmp
           FILE_ID=$(python3 -c "import os, re; u=os.environ.get('GDRIVE_URL',''); m=re.search(r'(?:/d/|id=)([a-zA-Z0-9_-]+)', u); print(m.group(1) if m else u.strip())")
           pipx run gdown "$FILE_ID" -O gdrive_tmp/fnaf.apk
 
           SCRIPT_PATH=$(find . -maxdepth 3 -name "prepare_assets.py" | head -n 1)
           python3 "$SCRIPT_PATH" --apk gdrive_tmp/fnaf.apk --font-dir fonts
-
           rm -rf gdrive_tmp
 
       - name: Build PKG
