@@ -1,7 +1,11 @@
 #ifndef FNAF_DATA_FILES_H
 #define FNAF_DATA_FILES_H
 
+#ifdef __PS3__
+#define FNAF_DATA_ROOT "/dev_hdd0/game/FNAF10001/USRDIR/data/fnaf1/"
+#else
 #define FNAF_DATA_ROOT "ux0:data/fnaf1/"
+#endif
 #define FNAF_DATA_VERSION "FNAF1-SCENE-DATA-1"
 #define FNAF_GAME_DATA_VERSION "FNAF1-GAME-DATA-2"
 #define FNAF_PUBLIC_UI_VERSION "FNAF1-PUBLIC-UI-1"
