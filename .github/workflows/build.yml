@@ -1,4 +1,4 @@
-name: Build FNaF 1 PS3
+name: Build FNaF 1 PS3 (Full Error Audit)
 
 on:
   push:
@@ -25,46 +25,116 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download assets from Google Drive
+      - name: Prepare assets and diagnose
         env:
           GDRIVE_URL: ${{ secrets.GDRIVE_ASSETS_URL }}
         run: |
-          apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil pipx unzip
-          pipx run gdown "$(python3 -c "import os, re; u=os.environ.get('GDRIVE_URL',''); m=re.search(r'(?:/d/|id=)([a-zA-Z0-9_-]+)', u); print(m.group(1) if m else u.strip())")" -O downloaded_file
-          
-          # Проверяем, скачался ли APK напрямую или ZIP-архив
-          if head -c 4 downloaded_file | grep -q $'PK\x03\x04'; then
-            # Если внутри есть AndroidManifest.xml — это сам APK, иначе распаковываем как ZIP
-            if unzip -l downloaded_file | grep -q "AndroidManifest.xml"; then
-              mv downloaded_file fnaf.apk
+          {
+            echo "=== 1. ПРОВЕРКА ПЕРЕМЕННЫХ СРЕДЫ ==="
+            echo "PS3DEV=$PS3DEV"
+            echo "PSL1GHT=$PSL1GHT"
+
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3 python3-pil pipx unzip
+
+            mkdir -p gdrive_tmp
+            if echo "$GDRIVE_URL" | grep -q "/folders/"; then
+              pipx run gdown --folder "$GDRIVE_URL" -O gdrive_tmp
             else
-              unzip -o downloaded_file -d .
-              rm -f downloaded_file
+              FILE_ID=$(python3 -c "import os, re; u=os.environ.get('GDRIVE_URL',''); m=re.search(r'(?:/d/|id=)([a-zA-Z0-9_-]+)', u); print(m.group(1) if m else u.strip())")
+              pipx run gdown "$FILE_ID" -O gdrive_tmp/downloaded_file
             fi
-          fi
 
-          # Если есть APK (скачанный напрямую или извлеченный из ZIP), запускаем prepare_assets.py
-          APK_FILE=$(find . -maxdepth 2 -name "*.apk" | head -n 1)
-          if [ -n "$APK_FILE" ]; then
-            echo "Found APK: $APK_FILE, running prepare_assets.py..."
-            python3 prepare_assets.py "$APK_FILE"
-          fi
+            find gdrive_tmp -type f -name "*.zip" -exec unzip -qo {} -d gdrive_tmp \;
+            if [ -f gdrive_tmp/downloaded_file ]; then
+              if unzip -l gdrive_tmp/downloaded_file 2>/dev/null | grep -q "AndroidManifest.xml"; then
+                mv gdrive_tmp/downloaded_file gdrive_tmp/fnaf.apk
+              elif unzip -t gdrive_tmp/downloaded_file >/dev/null 2>&1; then
+                unzip -qo gdrive_tmp/downloaded_file -d gdrive_tmp
+                rm -f gdrive_tmp/downloaded_file
+              fi
+            fi
 
-          echo "=== Файлы в корне проекта после подготовки ==="
-          ls -la
+            echo "=== 2. ЗАПУСК PREPARE_ASSETS.PY ==="
+            APK_FILE=$(find gdrive_tmp -type f -name "*.apk" | head -n 1)
+            SCRIPT_PATH=$(find . -maxdepth 3 -name "prepare_assets.py" | head -n 1)
+            if [ -n "$APK_FILE" ] && [ -n "$SCRIPT_PATH" ]; then
+              python3 "$SCRIPT_PATH" "$APK_FILE"
+            else
+              echo "INFO: APK ($APK_FILE) или скрипт ($SCRIPT_PATH) не найдены, ищем готовые файлы..."
+            fi
 
-      - name: Build PKG
+            mkdir -p build prepared/fnaf1 assets
+            find gdrive_tmp -type f -name "generated_game_rules.h" -exec cp -f {} build/ \;
+            find gdrive_tmp -type f -name "generated_scene_data.h" -exec cp -f {} build/ \;
+            PREPARED_DIR=$(find gdrive_tmp -type d -path "*/prepared/fnaf1" | head -n 1)
+            [ -n "$PREPARED_DIR" ] && cp -a "$PREPARED_DIR/." prepared/fnaf1/
+            if [ ! -f "assets/icon0.png" ]; then
+              ICON_FILE=$(find gdrive_tmp -type f -name "icon0.png" | head -n 1)
+              [ -n "$ICON_FILE" ] && cp -f "$ICON_FILE" assets/icon0.png
+            fi
+            rm -rf gdrive_tmp
+
+            echo "=== 3. ПРОВЕРКА ФАЙЛОВ ДЛЯ MAKEFILE ==="
+            for f in \
+              build/generated_game_rules.h \
+              build/generated_scene_data.h \
+              assets/icon0.png \
+              src/ps3/ps3_main.c \
+              src/ps3/platform_ps3.c \
+              src/ps3/gpu_renderer_ps3.c \
+              src/ps3/game_audio_ps3.c \
+              src/ps3/asset_stream_ps3.c; do
+              [ -f "$f" ] || echo "MISSING FILE: $f"
+            done
+            [ -d "prepared/fnaf1" ] && [ "$(ls -A prepared/fnaf1)" ] || echo "MISSING OR EMPTY DIR: prepared/fnaf1"
+          } > full_build.log 2>&1 || true
+
+      - name: Compile all targets without stopping (-k)
         run: |
-          sed -i 's/^    /\t/' Makefile
-          make pkg
+          {
+            echo "=== 4. КОМПИЛЯЦИЯ ВСЕХ C-ФАЙЛОВ (КЛЮЧ -k) ==="
+            sed -i 's/^    /\t/' Makefile
+            # Сначала пробуем скомпилировать все .o файлы без остановки на ошибках
+            make -k \
+              build/ps3/src/game.o \
+              build/ps3/src/game_events.o \
+              build/ps3/src/game_view.o \
+              build/ps3/src/scene_engine.o \
+              build/ps3/src/camera_map.o \
+              build/ps3/src/caption_index.o \
+              build/ps3/src/data_files.o \
+              build/ps3/src/audio_cache.o \
+              build/ps3/src/audio_mix.o \
+              build/ps3/src/perspective_mesh.o \
+              build/ps3/src/raster.o \
+              build/ps3/src/scare_animation.o \
+              build/ps3/src/touch_input.o \
+              build/ps3/src/android_menu.o \
+              build/ps3/src/ps3/ps3_main.o \
+              build/ps3/src/ps3/platform_ps3.o \
+              build/ps3/src/ps3/gpu_renderer_ps3.o \
+              build/ps3/src/ps3/game_audio_ps3.o \
+              build/ps3/src/ps3/asset_stream_ps3.o
 
-      - name: Upload PS3 package
-        if: success()
+            echo "=== 5. СБОРКА PKG ==="
+            make -k pkg
+          } >> full_build.log 2>&1 || true
+
+      - name: Extract clean error summary
+        run: |
+          grep -iE "(error:|fatal error:|undefined reference|missing|No rule to make target|Traceback|Exception|Error [0-9]+)" full_build.log > all_errors.txt || echo "Ошибок не найдено!" > all_errors.txt
+          echo "================ ТОЛЬКО ОШИБКИ (СЖАТЫЙ ОТЧЕТ) ================"
+          cat all_errors.txt
+
+      - name: Upload logs and PKG (if built)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fnaf1-ps3-${{ github.sha }}
+          name: build-report-${{ github.sha }}
           path: |
+            all_errors.txt
+            full_build.log
             fnaf1_ps3.pkg
             fnaf1_ps3.gnpdrm.pkg
-          if-no-files-found: error
-          retention-days: 14
+          if-no-files-found: ignore
+          retention-days: 7
