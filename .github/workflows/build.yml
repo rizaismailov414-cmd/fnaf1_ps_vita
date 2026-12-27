@@ -1,0 +1,103 @@
+name: Build FNaF 1 PS3
+
+on:
+  push:
+    branches:
+      - main
+      - ps3
+  pull_request:
+    branches:
+      - main
+      - ps3
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            curl jq make tar xz-utils ca-certificates unzip python3-pip
+          sudo apt-get clean
+
+      - name: Download assets from Google Drive
+        run: |
+          pip install --break-system-packages gdown
+          gdown --fuzzy "${{ secrets.GDRIVE_ASSETS_URL }}" -O assets.zip
+          unzip -o assets.zip -d .
+          rm -f assets.zip
+
+      # Download the official prebuilt PS3DEV toolchain release.
+      # The release asset is selected by its Linux/Ubuntu archive name.
+      - name: Install PS3DEV / PSL1GHT
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          TAG="nightly-2026-12-18"
+          API="https://github.com{TAG}"
+          curl -fsSL "$API" -o "$RUNNER_TEMP/ps3dev-release.json"
+
+          ASSET_URL="$(
+            jq -r '
+              .assets[]
+
+              | select(.name | test("ubuntu-latest.*\\.(tar\\.gz|tgz|tar\\.xz)$"))
+              | .browser_download_url
+            ' "$RUNNER_TEMP/ps3dev-release.json" | head -n 1
+          )"
+
+          if [ -z "$ASSET_URL" ] || [ "$ASSET_URL" = "null" ]; then
+            echo "::error::Could not find the Ubuntu toolchain archive in ps3dev ${TAG}."
+            echo "Available release assets:"
+            jq -r '.assets[].name' "$RUNNER_TEMP/ps3dev-release.json"
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/ps3dev"
+          curl -fL "$ASSET_URL" -o "$RUNNER_TEMP/ps3dev-sdk.tar"
+          case "$ASSET_URL" in
+            *.tar.gz|*.tgz) tar -xzf "$RUNNER_TEMP/ps3dev-sdk.tar" -C "$RUNNER_TEMP/ps3dev" ;;
+            *.tar.xz)       tar -xJf "$RUNNER_TEMP/ps3dev-sdk.tar" -C "$RUNNER_TEMP/ps3dev" ;;
+            *) echo "::error::Unknown SDK archive format"; exit 1 ;;
+          esac
+
+          PPU_GCC="$(find "$RUNNER_TEMP/ps3dev" -name ppu-gcc -type f -print -quit)"
+          if [ -z "$PPU_GCC" ]; then
+            echo "::error::ppu-gcc was not found in the downloaded SDK."
+            find "$RUNNER_TEMP/ps3dev" -maxdepth 3 -type d
+            exit 1
+          fi
+
+          SDK_ROOT="$(dirname "$(dirname "$(dirname "$PPU_GCC")")")"
+          echo "PS3DEV=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "PSL1GHT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/ppu/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/spu/bin" >> "$GITHUB_PATH"
+
+          "$SDK_ROOT/ppu/bin/ppu-gcc" --version
+
+      - name: Build PKG
+        run: make pkg
+
+      - name: Upload PS3 package
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fnaf1-ps3-${{ github.sha }}
+          path: |
+            fnaf1_ps3.pkg
+            fnaf1_ps3.gnpdrm.pkg
+          if-no-files-found: error
+          retention-days: 14
