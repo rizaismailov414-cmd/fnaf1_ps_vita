@@ -45,27 +45,24 @@ jobs:
         run: |
           set -euo pipefail
 
-          TAG="nightly-2026-12-18"
-          HOST="https://github.com"
-          API="https://${HOST}/repos/ps3dev/ps3dev/releases/tags/${TAG}"
-          curl -fsSL "$API" -o "$RUNNER_TEMP/ps3dev-release.json"
+          curl -fsSL "https://github.com" -o "$RUNNER_TEMP/ps3dev-releases.json"
 
           ASSET_URL="$(
             jq -r '
-              .assets[]
+              .[].assets[]
 
               | select(.name | test("ubuntu-latest.*\\.(tar\\.gz|tgz|tar\\.xz)$"))
               | .browser_download_url
-            ' "$RUNNER_TEMP/ps3dev-release.json" | head -n 1
+            ' "$RUNNER_TEMP/ps3dev-releases.json" | head -n 1
           )"
 
           if [ -z "$ASSET_URL" ] || [ "$ASSET_URL" = "null" ]; then
-            echo "::error::Could not find the Ubuntu toolchain archive in ps3dev ${TAG}."
-            echo "Available release assets:"
-            jq -r '.assets[].name' "$RUNNER_TEMP/ps3dev-release.json"
+            echo "::error::Could not find the Ubuntu toolchain archive in ps3dev releases."
+            jq -r '.[0].assets[].name' "$RUNNER_TEMP/ps3dev-releases.json"
             exit 1
           fi
 
+          echo "Downloading SDK from: $ASSET_URL"
           mkdir -p "$RUNNER_TEMP/ps3dev"
           curl -fL "$ASSET_URL" -o "$RUNNER_TEMP/ps3dev-sdk.tar"
           case "$ASSET_URL" in
