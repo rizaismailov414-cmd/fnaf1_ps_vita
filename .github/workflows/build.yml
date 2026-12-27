@@ -46,7 +46,8 @@ jobs:
           set -euo pipefail
 
           TAG="nightly-2026-12-18"
-          API="https://github.com{TAG}"
+          HOST="https://github.com"
+          API="https://${HOST}/repos/ps3dev/ps3dev/releases/tags/${TAG}"
           curl -fsSL "$API" -o "$RUNNER_TEMP/ps3dev-release.json"
 
           ASSET_URL="$(
