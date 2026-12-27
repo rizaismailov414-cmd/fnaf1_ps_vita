@@ -29,14 +29,19 @@ jobs:
         env:
           GDRIVE_URL: ${{ secrets.GDRIVE_ASSETS_URL }}
         run: |
-          apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil ffmpeg pipx unzip
+          apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil ffmpeg fonts-noto-cjk fonts-noto-core pipx unzip
 
+          # Копируем системные шрифты Noto Sans в папку fonts/ проекта
+          mkdir -p fonts
+          find /usr/share/fonts -type f \( -name "NotoSans*" \) -exec cp -f {} fonts/ \;
+
+          # Скачиваем APK и запускаем prepare_assets.py
           mkdir -p gdrive_tmp
           FILE_ID=$(python3 -c "import os, re; u=os.environ.get('GDRIVE_URL',''); m=re.search(r'(?:/d/|id=)([a-zA-Z0-9_-]+)', u); print(m.group(1) if m else u.strip())")
           pipx run gdown "$FILE_ID" -O gdrive_tmp/fnaf.apk
 
           SCRIPT_PATH=$(find . -maxdepth 3 -name "prepare_assets.py" | head -n 1)
-          python3 "$SCRIPT_PATH" --apk gdrive_tmp/fnaf.apk
+          python3 "$SCRIPT_PATH" --apk gdrive_tmp/fnaf.apk --font-dir fonts
 
           rm -rf gdrive_tmp
 
