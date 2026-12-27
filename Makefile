@@ -65,9 +65,9 @@ all: check-ps3 check-assets $(TARGET).elf
 # Stage the user's locally prepared game data into the package tree.
 # These files are not included in this repository or CI configuration.
 stage-assets: check-assets
-\trm -rf package/USRDIR/data/fnaf1
-\tmkdir -p package/USRDIR/data/fnaf1
-\tcp -a prepared/fnaf1/. package/USRDIR/data/fnaf1/
+	rm -rf package/USRDIR/data/fnaf1
+	mkdir -p package/USRDIR/data/fnaf1
+	cp -a prepared/fnaf1/. package/USRDIR/data/fnaf1/
 
 # PSL1GHT's standard packaging rules turn the ELF into SELF and PKG.
 pkg: check-ps3 stage-assets $(TARGET).pkg
