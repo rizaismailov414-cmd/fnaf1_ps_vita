@@ -35,7 +35,9 @@ jobs:
           rm -f assets.zip
 
       - name: Build PKG
-        run: make pkg
+        run: |
+          sed -i 's/^    /\t/' Makefile
+          make pkg
 
       - name: Upload PS3 package
         if: success()
