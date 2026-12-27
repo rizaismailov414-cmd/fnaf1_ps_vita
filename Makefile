@@ -44,7 +44,8 @@ CORE_SOURCES := \
 	src/perspective_mesh.c \
 	src/raster.c \
 	src/scare_animation.c \
-	src/touch_input.c
+	src/touch_input.c \
+	src/android_menu.c
 
 # These files must be implemented for PS3. They are not part of the Vita source.
 PS3_SOURCES := \
