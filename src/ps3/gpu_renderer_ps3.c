@@ -4,6 +4,7 @@
 #include "sprite_atlas.h"
 #include "perspective_mesh.h"
 #include "raster.h"
+#include "pixel_text.h"
 #include <rsx/rsx.h>
 #include <rsx/gcm_sys.h>
 #include <sysutil/video.h>
@@ -99,7 +100,7 @@ void gpu_shutdown(void) {
 void gpu_reset_scene(void){for(int i=0;i<CACHE;i++){free(textures[i].pixels);memset(&textures[i],0,sizeof(Texture));}errors=texture_errors=0;}
 void gpu_prepare(void){gpu_queue_prepare();}
 void gpu_warm_title(void){}
-void gpu_begin(void){if(!initialized)return;clear(0xff000000u);draw_count=0;}
+void gpu_begin(void){if(!initialized)return;clear(0xff000000u);} /* queue is filled before gpu_begin: do not reset it here */
 void gpu_end(void) {
     if(!initialized)return;
     front^=1;
@@ -110,11 +111,19 @@ void gpu_end(void) {
 void gpu_rectangle(int x,int y,int w,int h,uint32_t c){rect(x*4/3,y*4/3,w*4/3,h*4/3,c);}
 void gpu_check_badge(int x,int y){rect(x*4/3-6,y*4/3-6,12,12,0xffffffffu);}
 void gpu_text_scaled(float x,float y,const char *s,uint32_t c,float scale) {
-    /* Compact built-in diagnostic font; full scene lettering is supplied by UI textures. */
-    int ox=(int)(x*4/3), yy=(int)(y*4/3), step=(int)(6*scale*4/3);
-    while(*s){unsigned char ch=(unsigned char)*s++;if(ch=='\n'){ox=(int)(x*4/3);yy+=step*2;continue;}
-        if(ch!=' ') for(int r=0;r<7;r++)for(int k=0;k<4;k++)if(((ch>>(r%5))^(r*13+k*7))&1)rect(ox+k*scale,yy+r*scale,1,1,c);
-        ox+=step;
+    int left=(int)(x*4/3), ox=left, oy=(int)(y*4/3);
+    int dot=(int)(2*scale+0.5f); if(dot<1)dot=1;
+    for(;*s;s++) {
+        unsigned char ch=(unsigned char)*s;
+        if(ch=='\n'){ox=left;oy+=dot*9;continue;}
+        if(ch>='a'&&ch<='z')ch-=32;
+        const char *m=strchr(pixel_alphabet,ch);
+        if(m) {
+            const unsigned char *g=pixel_glyphs[m-pixel_alphabet];
+            for(int col=0;col<5;col++)for(int row=0;row<7;row++)
+                if(g[col]&(1u<<row))rect(ox+col*dot,oy+row*dot,dot,dot,c);
+        }
+        ox+=dot*6;
     }
 }
 void gpu_text(int x,int y,const char *s,uint32_t c){gpu_text_scaled((float)x,(float)y,s,c,1);}
